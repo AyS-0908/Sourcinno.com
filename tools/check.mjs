@@ -13,7 +13,9 @@
  *   --legal    pages legales completes (aucun identifiant laisse a completer)
  *   --a11y     contrastes, liens et boutons nommes, hierarchie des titres
  *   --nojs     le site reste lisible et sur sans JavaScript
- *   --tiers    tout hote externe charge est annonce dans la politique de confidentialite
+ *   --tiers    tout hote externe charge est annonce dans la politique de confidentialite (balises,
+ *              scripts en ligne, styles, feuilles .css et scripts .js livres), et la balise de mesure d audience du
+ *              partiel du footer garde les reglages que la politique promet (voir checkTiers)
  *   --seo      meta Open Graph, longueurs de title/description, sitemap complet, et chaque
  *              Service JSON-LD : url vers une page locale existante, name dans son <title> ou <h1>.
  *              Sitemaps lus : sitemap.xml plus chaque ligne `Sitemap:` de robots.txt sous
@@ -21,8 +23,9 @@
  *              en double dans un meme sitemap echoue. Un <title> trop long sur une page d article
  *              (publications/<slug>/index.html, ecrite par gtm-blog) est une note, pas un echec :
  *              le titre est celui de l article, au proprietaire de le raccourcir.
- *   --all      tous les groupes, plus le test execute tools/test-ia-embeds.mjs
- *              et `blog.mjs check` du moteur gtm-blog (liste du blog
+ *   --all      tous les groupes, plus les tests executes tools/test-ia-embeds.mjs et
+ *              tools/check.test.mjs (mutants de --tiers et STRUCTURE sur une copie temporaire,
+ *              hors ligne), et `blog.mjs check` du moteur gtm-blog (liste du blog
  *              de Publications = fichiers de publications/articles/, images, liens, hors ligne ;
  *              moteur : $GTM_BLOG_DIR, sinon ../../_AI_SKILLS/skill-gtm-blog depuis la racine)
  *
@@ -904,43 +907,117 @@ function checkNoJs() {
 
 /* ---------- --tiers ----------
    Tout hote externe appele par une page doit etre annonce dans la politique
-   de confidentialite : un appel a un tiers transmet l adresse IP du visiteur. */
+   de confidentialite : un appel a un tiers transmet l adresse IP du visiteur.
+   Sources lues (Pass 85) : dans chaque page (commentaires <!-- --> retires), tout attribut src, href, data,
+   poster ou srcset (ou sa forme data-src… d un chargement differe) des balises qui chargent (script, iframe, img, link, source, video, audio, track,
+   embed, object) et l action d un <form>, guillemets doubles ou simples, URL absolue ou //hote ; le
+   srcdoc d un lecteur ; le corps des <script> en ligne hors JSON-LD (commentaires JS retires) ; les
+   url() et @import des blocs <style>, des attributs style="" et de chaque feuille .css livree hors _v2
+   (assets/css/, publications/blog.css ; commentaires retires) ; les assets/js/**.js livres (ni _v2, ni VENDOR). Jamais un texte nu : un xmlns ou un lien
+   <a href> (choix du visiteur) n est pas un chargement. sourcinno.com et ses sous-domaines (premiere
+   partie ; la balise stats.sourcinno.com a sa propre regle ci-dessous) et schema.org sont exemptes.
+   Balise de mesure d audience (Pass 84, regle Pass 85) : le partiel tools/shell/footer.html porte
+   exactement un script stats.sourcinno.com/script.js avec les reglages que la politique promet ; ses
+   copies dans les pages sont comparees au partiel par SHELL. Sujet absent = echec : le jour ou la
+   mesure est retiree, cette regle part avec elle. */
+const TAG = {
+  src: "https://stats.sourcinno.com/script.js",
+  attrs: { "data-website-id": "40414ae3-7634-4761-a172-3c7a95d705b6", "data-domains": "www.sourcinno.com", "data-do-not-track": "true" },
+  promesses: ["stats.sourcinno.com", "Umami", "Do Not Track"],
+};
+/* Texte de code sans ses commentaires : chaines lues avant les commentaires, donc "https://…" reste. */
+const sansCommentairesJs = (js) => js.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g, (m) => (m[0] === "/" ? " " : m));
+const URL_CSS = /(?:url\(\s*|@import\s+)["']?\s*(?:https?:)?\/\/([a-z0-9.-]+)/gi;
 function checkTiers() {
   const politique = pages.find((p) => p.rel === "politique-confidentialite/index.html");
   if (!politique) { fail("politique-confidentialite/index.html", "page absente"); return; }
   const hotes = new Set();
   const add = (host) => {
     const h = host.toLowerCase();
-    if (h.endsWith("sourcinno.com") || h === "schema.org" || h === "www.schema.org") return;
+    if (h === "sourcinno.com" || h.endsWith(".sourcinno.com") || h === "schema.org" || h === "www.schema.org") return;
     hotes.add(h);
   };
+  const hoteDe = (v) => v.match(/^\s*(?:https?:)?\/\/([a-z0-9.-]+)/i)?.[1];
+  const css = (texte) => { for (const m of texte.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(URL_CSS)) add(m[1]); };
   for (const p of pages) {
-    const zone = p.html.slice(0, p.html.indexOf("</head>") + 7) + p.html.slice(p.html.indexOf("<body"));
+    const html = live(p.html);
     // ponytail: count loaded resources, not ordinary links a visitor may choose to open.
-    for (const m of zone.matchAll(/<(?:script|iframe|img|link|source)\b[^>]*\b(?:src|href)="https?:\/\/([a-z0-9.-]+)/gi)) add(m[1]);
+    for (const t of html.matchAll(/<(script|iframe|img|link|source|video|audio|track|embed|object|form)\b([^>]*)>/gi)) {
+      const noms = t[1].toLowerCase() === "form" ? "action" : "src|href|data|poster|srcset";
+      for (const a of t[2].matchAll(new RegExp(String.raw`(?<![\w-])(?:data-)?(${noms})\s*=\s*(?:"([^"]*)"|'([^']*)')`, "gi"))) {
+        const v = a[2] ?? a[3];
+        if (a[1].toLowerCase() === "srcset") for (const c of v.split(",")) { const h = hoteDe(c); if (h) add(h); }
+        else { const h = hoteDe(v); if (h) add(h); }
+      }
+    }
+    for (const t of html.matchAll(/<[a-z][\w-]*\b[^>]*>/gi)) {
+      const style = t[0].match(/(?<![\w-])style\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      if (style) css(style[1] ?? style[2]);
+    }
+    for (const b of styleBlocks(p.html)) css(b);
+    for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (/ld\+json/i.test(m[1])) continue;
+      for (const u of sansCommentairesJs(m[2]).matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) add(u[1]);
+    }
     // Un lecteur srcdoc charge son hote au clic, sans attribut src lisible ci-dessus.
     for (const s of p.html.matchAll(/\bsrcdoc="([^"]*)"/gi)) {
       for (const m of s[1].matchAll(/https:\/\/([a-z0-9.-]+)/gi)) add(m[1]);
     }
   }
+  // Toute feuille .css livree hors _v2 : assets/css/*.css et publications/blog.css (ecrite par le moteur gtm-blog).
+  const feuilles = allFiles.filter((f) => f.endsWith(".css") && !/[\\/]_v2[\\/]/.test(f));
+  for (const f of feuilles) css(readFileSync(f, "utf8"));
   // Hotes appeles a l execution par les scripts livres ; _v2 est range, jamais charge ;
   // VENDOR (code tiers epingle) nomme les hotes que les reglages du bot Typebot choisissent.
-  for (const f of allFiles.filter((f) => f.endsWith(".js") && !/[\\/]_v2[\\/]/.test(f) && !isVendor(f))) {
+  const scripts = allFiles.filter((f) => f.endsWith(".js") && !/[\\/]_v2[\\/]/.test(f) && !isVendor(f));
+  for (const f of scripts) {
     for (const m of readFileSync(f, "utf8").matchAll(/https:\/\/([a-z0-9.-]+)/gi)) add(m[1]);
   }
   /* On ne lit que le TEXTE de la politique, jamais son <head> : celui-ci
      charge les memes ressources que les autres pages, et la comparaison
      reviendrait a confronter le fichier a lui-meme — toujours verte. */
-  const texte = politique.html
-    .slice(politique.html.indexOf('<main id="main">'), politique.html.indexOf("</main>"))
-    .toLowerCase();
+  const main = politique.html.slice(politique.html.indexOf('<main id="main">'), politique.html.indexOf("</main>"));
+  const texte = main.toLowerCase();
   for (const h of hotes) {
     const racine = h.replace(/^www\./, "").split(".").slice(-2).join(".");
     if (!texte.includes(racine)) {
       fail("politique-confidentialite/index.html", `le site charge une ressource depuis ${h}, ce qui transmet l adresse IP du visiteur, et la politique de confidentialite n en parle pas`);
     }
   }
-  note(`--tiers: ${hotes.size} hote(s) externe(s) charge(s) par les pages et leurs scripts${hotes.size ? " : " + [...hotes].join(", ") : ""}`);
+  const liste = [...hotes].sort();
+  note(`--tiers: ${hotes.size} hote(s) externe(s) charge(s), lus dans ${pages.length} page(s) (balises, scripts en ligne, styles), ${feuilles.length} feuille(s) .css livree(s) (hors _v2), ${scripts.length} script(s) .js livres (hors _v2 et VENDOR)${liste.length ? " : " + liste.join(", ") : ""}`);
+
+  // Balise de mesure d audience : reglages du partiel = promesses de la politique.
+  const B = "balise de mesure d audience";
+  const avant = failures.length;
+  const partiel = existsSync(join(ROOT, FOOTER_REF)) ? readFileSync(join(ROOT, FOOTER_REF), "utf8") : null;
+  if (partiel === null) fail(FOOTER_REF, `${B} : partiel absent, reglages non lus`);
+  else {
+    const balises = [...live(partiel).matchAll(/<script\b([^>]*)>/gi)].filter((m) => /stats\.sourcinno\.com/i.test(m[1]));
+    const lues = balises.filter((m) => m[1].match(/(?<![\w-])src\s*=\s*"([^"]*)"/i)?.[1] === TAG.src);
+    if (lues.length !== 1 || balises.length !== 1) {
+      fail(FOOTER_REF, `${B} : ${balises.length} script(s) stats.sourcinno.com dont ${lues.length} src="${TAG.src}", exactement 1 attendu (mesure retiree : retirer aussi cette regle de tools/check.mjs)`);
+    } else {
+      const a = lues[0][1];
+      if (!/(?<![\w-])defer(?![\w-])/i.test(a)) fail(FOOTER_REF, `${B} : attribut defer absent`);
+      const data = new Map([...a.matchAll(/(?<![\w-])(data-[\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+)))?/gi)].map((m) => [m[1].toLowerCase(), m[2] ?? m[3] ?? m[4] ?? ""]));
+      for (const [k, v] of Object.entries(TAG.attrs)) {
+        if (data.get(k) !== v) fail(FOOTER_REF, `${B} : ${k}="${v}" attendu, trouve ${data.has(k) ? `"${data.get(k)}"` : "absent"} (la politique de confidentialite le promet)`);
+      }
+      for (const k of data.keys()) {
+        if (!(k in TAG.attrs)) fail(FOOTER_REF, `${B} : attribut ${k} non prevu : il change ce qui est envoye sans un mot dans la politique de confidentialite`);
+      }
+    }
+  }
+  const sourcesRecorder = [...allFiles.filter((f) => /\.(?:html|js)$/.test(f)).map((f) => [relative(ROOT, f).replace(/\\/g, "/"), readFileSync(f, "utf8")]),
+    ...readdirSync(join(ROOT, "tools/shell")).filter((f) => f.endsWith(".html")).map((f) => [`tools/shell/${f}`, readFileSync(join(ROOT, "tools/shell", f), "utf8")])];
+  for (const [rel, txt] of sourcesRecorder) {
+    if (/recorder\.js/i.test(txt)) fail(rel, `${B} : recorder.js (enregistrement de navigation Umami) present ; la politique de confidentialite dit qu aucun replay n est active`);
+  }
+  for (const mot of TAG.promesses) {
+    if (!main.includes(mot)) fail("politique-confidentialite/index.html", `${B} : le texte de la politique ne nomme plus « ${mot} », que les reglages de la balise rendent vrai`);
+  }
+  note(`--tiers: ${B} ${failures.length === avant ? "conforme" : "NON CONFORME"} (${FOOTER_REF} : 1 script ${TAG.src}, defer, ${Object.entries(TAG.attrs).map(([k, v]) => `${k}="${v}"`).join(", ")}, aucun autre data- ; recorder.js absent de ${sourcesRecorder.length} fichier(s) .html/.js lus ; politique : ${TAG.promesses.join(", ")}) ; copies des pages comparees au partiel par SHELL`);
 }
 
 /* ---------- --seo ---------- */
@@ -1028,10 +1105,12 @@ function checkSeo() {
 
 /* ---------- tests executes (--all) ---------- */
 function runTests() {
-  for (const f of ["tools/test-ia-embeds.mjs"]) {
+  // tools/check.test.mjs (Pass 85) : batterie de mutants de --tiers et de STRUCTURE sur une copie temporaire ;
+  // seule sa derniere ligne (le bilan) entre dans la note.
+  for (const f of ["tools/test-ia-embeds.mjs", "tools/check.test.mjs"]) {
     try {
       // --experimental-vm-modules : test-ia-embeds simule l import() du SDK avec vm.SyntheticModule.
-      note(`${f}: ${runNode(["--experimental-vm-modules", join(ROOT, f)]).trim()}`);
+      note(`${f}: ${runNode(["--experimental-vm-modules", join(ROOT, f)]).trim().split("\n").at(-1).trim()}`);
     } catch (e) {
       const lines = String(e.stderr || "").split("\n").map((l) => l.trim()).filter(Boolean);
       fail(f, "test en echec : " + (timedOut(e) || !lines.length ? runFailure(e) : lines.find((l) => /^\w*Error\b/.test(l)) || lines.at(-1)));
