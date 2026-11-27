@@ -8,6 +8,15 @@
     "stylesheet": "/assets/css/style.css",
     "header_html": "",
     "footer_html": "",
+    "author": {
+      "name": "Aymard de Scorbiac",
+      "url": "https://www.sourcinno.com/",
+      "id": "https://www.sourcinno.com/#aymard-de-scorbiac",
+      "same_as": [
+        "https://www.linkedin.com/in/aymarddescorbiac"
+      ]
+    },
+    "cards": "excerpt",
     "css_vars": {
       "text": "--text",
       "accent": "--teal-dark",
@@ -75,9 +84,6 @@
     "hashtags": []
   },
   "accords": {
-    "profile": {
-      "day": "2026-10-29",
-      "name": "Aymard de Scorbiac"
-    }
+    "profile": null
   }
 }
