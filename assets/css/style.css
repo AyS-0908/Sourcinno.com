@@ -1041,6 +1041,11 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 @media (max-width: 640px) {
   .service-careers--two { grid-template-columns: 1fr; }
 }
+/* « À lire » d'Entreprise IA : les cartes d'« Expériences associées » ; toute la carte mène à l'article. */
+.service-career--link { position: relative; }
+.service-career--link h3 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); }
+.service-career--link:hover h3 a, .service-career--link h3 a:focus-visible { color: var(--teal-dark); text-decoration: underline; text-underline-offset: 3px; }
+.service-career--link:hover, .service-career--link:focus-within { border-color: rgba(49, 151, 149, 0.4); }
 
 /* ---------- P56 — Liste à aperçu : le détail d'une ligne s'affiche à côté de la liste (maquette V1.2, bloc cartes-A) ----------
    .is-hover, .is-active, .is-swap et --hl-min sont posés par site.js, avec une souris et à partir de 961 px seulement.
