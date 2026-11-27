@@ -1160,3 +1160,6 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 /* ---------- gtm-blog : page d un article (publications/<slug>/) et lien de la carte vers elle ---------- */
 .blog-article { max-width: 68ch; margin: var(--space-4) 0; line-height: 1.6; }
 .blog-more { font-weight: 600; }
+/* Liens vers les services et les articles (sous chaque article, « À lire » d'Entreprise IA) : soulignés comme ceux de Contact. */
+.related a { color: var(--teal-dark); text-decoration: underline; text-underline-offset: 3px; }
+.author-box { max-width: 68ch; margin-bottom: var(--space-5); padding-top: var(--space-3); border-top: 1px solid var(--border); }
